@@ -15,7 +15,7 @@ import com.thinklab.application.usecase.RetrieveAgreementAuditLogUseCase;
 import com.thinklab.application.usecase.RetrieveAgreementUseCase;
 import com.thinklab.application.usecase.RetrieveAgreementsUseCase;
 import com.thinklab.application.usecase.RetrievePromisesUseCase;
-import com.thinklab.application.dto.response.PromiseResponse;
+import com.thinklab.kit.promises.PromiseResponse;
 import com.thinklab.application.usecase.RetrieveVendorAuditLogUseCase;
 import com.thinklab.application.usecase.RetrieveVendorUseCase;
 import com.thinklab.application.usecase.RetrieveVendorsUseCase;
