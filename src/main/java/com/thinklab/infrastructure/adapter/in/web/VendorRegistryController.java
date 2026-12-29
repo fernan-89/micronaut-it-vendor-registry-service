@@ -4,7 +4,7 @@ import com.thinklab.application.dto.request.InitiateAgreementRequest;
 import com.thinklab.application.dto.request.InitiateVendorRequest;
 import com.thinklab.application.dto.request.UpdateAgreementRequest;
 import com.thinklab.application.dto.request.UpdateVendorRequest;
-import com.thinklab.application.dto.response.PromiseResponse;
+import com.thinklab.kit.promises.PromiseResponse;
 import com.thinklab.application.dto.response.AgreementResponse;
 import com.thinklab.application.dto.response.AuditEntryResponse;
 import com.thinklab.application.dto.response.VendorResponse;
