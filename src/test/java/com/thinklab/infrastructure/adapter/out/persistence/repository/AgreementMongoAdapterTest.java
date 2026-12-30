@@ -16,6 +16,7 @@ import com.thinklab.domain.model.Agreement.AgreementStatus;
 import com.thinklab.domain.model.Agreement.Kind;
 import com.thinklab.infrastructure.adapter.out.persistence.entity.AgreementDocument;
 import com.thinklab.infrastructure.adapter.out.persistence.entity.AgreementDocument.AgreementPersistenceMapper;
+import com.thinklab.kit.data.ServiceDatabase;
 import org.bson.BsonDocument;
 import org.bson.BsonObjectId;
 import org.bson.conversions.Bson;
@@ -30,7 +31,6 @@ import reactor.test.StepVerifier;
 
 import java.lang.reflect.Constructor;
 import java.lang.reflect.InvocationTargetException;
-import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.UUID;
@@ -60,7 +60,6 @@ class AgreementMongoAdapterTest {
         MongoDatabase database = mock(MongoDatabase.class);
         collection = mock(MongoCollection.class);
         when(client.getDatabase("vnd_test")).thenReturn(database);
-        when(client.getDatabase("thinklab_it_vendor_registry_db")).thenReturn(database);
         when(database.getCollection("agreements", AgreementDocument.class)).thenReturn(collection);
         when(collection.withCodecRegistry(any())).thenReturn(collection);
     }
@@ -138,7 +137,7 @@ class AgreementMongoAdapterTest {
         Agreement agreement = agreement();
         when(collection.insertOne(any(AgreementDocument.class))).thenReturn(Mono.just(InsertOneResult.acknowledged(new BsonObjectId(new ObjectId()))));
         finds(agreement);
-        AgreementMongoRepositoryAdapter adapter = new AgreementMongoRepositoryAdapter(client, URI);
+        AgreementMongoRepositoryAdapter adapter = new AgreementMongoRepositoryAdapter(new ServiceDatabase(client, URI));
 
         StepVerifier.create(adapter.create(agreement)).expectNext(agreement).verifyComplete();
         StepVerifier.create(adapter.findById(agreement.getId(), org)).assertNext(found -> assertEquals(agreement.getId(), found.getId())).verifyComplete();
@@ -150,18 +149,17 @@ class AgreementMongoAdapterTest {
     }
 
     @Test
-    @DisplayName("a duplicate is a 409 of the domain, on create or on a change; any other write error passes through; the URI may omit the database")
+    @DisplayName("a duplicate is a 409 of the domain, on create or on a change; any other write error passes through")
     void duplicates() {
         Agreement agreement = agreement();
         when(collection.insertOne(any(AgreementDocument.class))).thenReturn(Mono.error(writeError(11000))).thenReturn(Mono.error(writeError(1)));
         when(collection.updateOne(any(Bson.class), any(Bson.class))).thenReturn(Mono.error(writeError(11000))).thenReturn(Mono.error(writeError(2)));
-        AgreementMongoRepositoryAdapter adapter = new AgreementMongoRepositoryAdapter(client, "mongodb://localhost:27017");
+        AgreementMongoRepositoryAdapter adapter = new AgreementMongoRepositoryAdapter(new ServiceDatabase(client, URI));
 
         StepVerifier.create(adapter.create(agreement)).expectError(DuplicateAgreementException.class).verify();
         StepVerifier.create(adapter.create(agreement)).expectError(MongoWriteException.class).verify();
         StepVerifier.create(adapter.save(agreement, AgreementStatus.ACTIVE, agreement.getAuditTrail().get(1))).expectError(DuplicateAgreementException.class).verify();
         StepVerifier.create(adapter.save(agreement, AgreementStatus.ACTIVE, agreement.getAuditTrail().get(1))).expectError(MongoWriteException.class).verify();
-        assertThrows(NullPointerException.class, () -> new AgreementMongoRepositoryAdapter(client, null));
     }
 
     @Test
@@ -171,7 +169,7 @@ class AgreementMongoAdapterTest {
         when(collection.updateOne(any(Bson.class), any(Bson.class)))
                 .thenReturn(Mono.just(UpdateResult.acknowledged(1, 1L, null)))
                 .thenReturn(Mono.just(UpdateResult.acknowledged(0, 0L, null)));
-        AgreementMongoRepositoryAdapter adapter = new AgreementMongoRepositoryAdapter(client, URI);
+        AgreementMongoRepositoryAdapter adapter = new AgreementMongoRepositoryAdapter(new ServiceDatabase(client, URI));
 
         StepVerifier.create(adapter.save(agreement, AgreementStatus.ACTIVE, agreement.getAuditTrail().get(1))).verifyComplete();
         StepVerifier.create(adapter.save(agreement, AgreementStatus.ACTIVE, agreement.getAuditTrail().get(1))).expectError(InvalidAgreementStatusException.class).verify();

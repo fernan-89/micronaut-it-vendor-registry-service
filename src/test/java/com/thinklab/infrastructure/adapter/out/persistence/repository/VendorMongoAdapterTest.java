@@ -16,6 +16,7 @@ import com.thinklab.domain.model.Vendor.VendorStatus;
 import com.thinklab.domain.model.Vendor.Category;
 import com.thinklab.infrastructure.adapter.out.persistence.entity.VendorDocument;
 import com.thinklab.infrastructure.adapter.out.persistence.entity.VendorDocument.VendorPersistenceMapper;
+import com.thinklab.kit.data.ServiceDatabase;
 import org.bson.BsonDocument;
 import org.bson.BsonObjectId;
 import org.bson.conversions.Bson;
@@ -30,8 +31,6 @@ import reactor.test.StepVerifier;
 
 import java.lang.reflect.Constructor;
 import java.lang.reflect.InvocationTargetException;
-import java.time.Instant;
-import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.UUID;
 
@@ -60,7 +59,6 @@ class VendorMongoAdapterTest {
         MongoDatabase database = mock(MongoDatabase.class);
         collection = mock(MongoCollection.class);
         when(client.getDatabase("vnd_test")).thenReturn(database);
-        when(client.getDatabase("thinklab_it_vendor_registry_db")).thenReturn(database);
         when(database.getCollection("vendors", VendorDocument.class)).thenReturn(collection);
         when(collection.withCodecRegistry(any())).thenReturn(collection);
     }
@@ -129,7 +127,7 @@ class VendorMongoAdapterTest {
         Vendor vendor = vendor();
         when(collection.insertOne(any(VendorDocument.class))).thenReturn(Mono.just(InsertOneResult.acknowledged(new BsonObjectId(new ObjectId()))));
         finds(vendor);
-        VendorMongoRepositoryAdapter adapter = new VendorMongoRepositoryAdapter(client, URI);
+        VendorMongoRepositoryAdapter adapter = new VendorMongoRepositoryAdapter(new ServiceDatabase(client, URI));
 
         StepVerifier.create(adapter.create(vendor)).expectNext(vendor).verifyComplete();
         StepVerifier.create(adapter.findById(vendor.getId(), org)).assertNext(found -> assertEquals(vendor.getId(), found.getId())).verifyComplete();
@@ -141,18 +139,17 @@ class VendorMongoAdapterTest {
     }
 
     @Test
-    @DisplayName("a duplicate is a 409 of the domain, on create or on a change; any other write error passes through; the URI may omit the database")
+    @DisplayName("a duplicate is a 409 of the domain, on create or on a change; any other write error passes through")
     void duplicates() {
         Vendor vendor = vendor();
         when(collection.insertOne(any(VendorDocument.class))).thenReturn(Mono.error(writeError(11000))).thenReturn(Mono.error(writeError(1)));
         when(collection.updateOne(any(Bson.class), any(Bson.class))).thenReturn(Mono.error(writeError(11000))).thenReturn(Mono.error(writeError(2)));
-        VendorMongoRepositoryAdapter adapter = new VendorMongoRepositoryAdapter(client, "mongodb://localhost:27017");
+        VendorMongoRepositoryAdapter adapter = new VendorMongoRepositoryAdapter(new ServiceDatabase(client, URI));
 
         StepVerifier.create(adapter.create(vendor)).expectError(DuplicateVendorException.class).verify();
         StepVerifier.create(adapter.create(vendor)).expectError(MongoWriteException.class).verify();
         StepVerifier.create(adapter.save(vendor, VendorStatus.ACTIVE, vendor.getAuditTrail().get(1))).expectError(DuplicateVendorException.class).verify();
         StepVerifier.create(adapter.save(vendor, VendorStatus.ACTIVE, vendor.getAuditTrail().get(1))).expectError(MongoWriteException.class).verify();
-        assertThrows(NullPointerException.class, () -> new VendorMongoRepositoryAdapter(client, null));
     }
 
     @Test
@@ -162,7 +159,7 @@ class VendorMongoAdapterTest {
         when(collection.updateOne(any(Bson.class), any(Bson.class)))
                 .thenReturn(Mono.just(UpdateResult.acknowledged(1, 1L, null)))
                 .thenReturn(Mono.just(UpdateResult.acknowledged(0, 0L, null)));
-        VendorMongoRepositoryAdapter adapter = new VendorMongoRepositoryAdapter(client, URI);
+        VendorMongoRepositoryAdapter adapter = new VendorMongoRepositoryAdapter(new ServiceDatabase(client, URI));
 
         StepVerifier.create(adapter.save(vendor, VendorStatus.ACTIVE, vendor.getAuditTrail().get(1))).verifyComplete();
         StepVerifier.create(adapter.save(vendor, VendorStatus.ACTIVE, vendor.getAuditTrail().get(1))).expectError(InvalidVendorStatusException.class).verify();
