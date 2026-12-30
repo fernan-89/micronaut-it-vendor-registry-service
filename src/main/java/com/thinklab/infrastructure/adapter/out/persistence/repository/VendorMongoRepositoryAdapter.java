@@ -1,12 +1,8 @@
 package com.thinklab.infrastructure.adapter.out.persistence.repository;
 
-import com.mongodb.ConnectionString;
-import com.mongodb.MongoClientSettings;
-import com.mongodb.MongoWriteException;
 import com.mongodb.client.model.Filters;
 import com.mongodb.client.model.Sorts;
 import com.mongodb.client.model.Updates;
-import com.mongodb.reactivestreams.client.MongoClient;
 import com.mongodb.reactivestreams.client.MongoCollection;
 import com.thinklab.domain.exception.DuplicateVendorException;
 import com.thinklab.domain.exception.InvalidVendorStatusException;
@@ -17,11 +13,9 @@ import com.thinklab.domain.repository.VendorRepository;
 import com.thinklab.infrastructure.adapter.out.persistence.entity.VendorDocument;
 import com.thinklab.infrastructure.adapter.out.persistence.entity.VendorDocument.AuditEntryDocument;
 import com.thinklab.infrastructure.adapter.out.persistence.entity.VendorDocument.VendorPersistenceMapper;
-import io.micronaut.context.annotation.Property;
+import com.thinklab.kit.data.MongoFailures;
+import com.thinklab.kit.data.ServiceDatabase;
 import jakarta.inject.Singleton;
-import org.bson.codecs.configuration.CodecRegistries;
-import org.bson.codecs.configuration.CodecRegistry;
-import org.bson.codecs.pojo.PojoCodecProvider;
 import org.bson.conversions.Bson;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -29,7 +23,6 @@ import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 import java.time.Instant;
-import java.util.Objects;
 import java.util.UUID;
 
 /**
@@ -40,29 +33,19 @@ import java.util.UUID;
 public class VendorMongoRepositoryAdapter implements VendorRepository {
 
     private static final Logger log = LoggerFactory.getLogger(VendorMongoRepositoryAdapter.class);
-    static final String DEFAULT_DATABASE = "thinklab_it_vendor_registry_db";
     static final String COLLECTION_NAME = "vendors";
-    static final int DUPLICATE_KEY = 11000;
     private static final String FIELD_ID = "_id";
     private static final String FIELD_ORGANISATION = "organisationId";
     private static final String FIELD_STATUS = "status";
 
-    private static final CodecRegistry POJO_CODEC_REGISTRY = CodecRegistries.fromRegistries(
-            MongoClientSettings.getDefaultCodecRegistry(),
-            CodecRegistries.fromProviders(PojoCodecProvider.builder().automatic(true).build())
-    );
+    private final ServiceDatabase database;
 
-    private final MongoClient mongoClient;
-    private final String database;
-
-    public VendorMongoRepositoryAdapter(MongoClient mongoClient, @Property(name = "mongodb.uri") String mongoUri) {
-        this.mongoClient = mongoClient;
-        String configured = new ConnectionString(Objects.requireNonNull(mongoUri, "mongodb.uri cannot be null.")).getDatabase();
-        this.database = configured != null ? configured : DEFAULT_DATABASE;
+    public VendorMongoRepositoryAdapter(ServiceDatabase database) {
+        this.database = database;
     }
 
     private MongoCollection<VendorDocument> getCollection() {
-        return mongoClient.getDatabase(database).getCollection(COLLECTION_NAME, VendorDocument.class).withCodecRegistry(POJO_CODEC_REGISTRY);
+        return database.collection(COLLECTION_NAME, VendorDocument.class);
     }
 
     @Override
@@ -70,7 +53,7 @@ public class VendorMongoRepositoryAdapter implements VendorRepository {
         log.debug("[PERSISTENCE] Monolithic create for Vendor Aggregate: {}", vendor.getId());
         return Mono.from(getCollection().insertOne(VendorPersistenceMapper.toDocument(vendor)))
                 .map(result -> vendor)
-                .onErrorMap(MongoWriteException.class, error -> duplicate(error, vendor));
+                .onErrorMap(MongoFailures::isDuplicateKey, error -> duplicate(vendor));
     }
 
     @Override
@@ -98,11 +81,10 @@ public class VendorMongoRepositoryAdapter implements VendorRepository {
                 .flatMap(result -> result.getMatchedCount() == 0
                         ? Mono.error(new InvalidVendorStatusException("Vendor was changed by someone else while this change was being recorded; read it again and retry."))
                         : Mono.<Void>empty())
-                .onErrorMap(MongoWriteException.class, error -> duplicate(error, vendor));
+                .onErrorMap(MongoFailures::isDuplicateKey, error -> duplicate(vendor));
     }
 
-    private static Throwable duplicate(MongoWriteException error, Vendor vendor) {
-        return error.getError().getCode() == DUPLICATE_KEY
-                ? new DuplicateVendorException("A vendor named '" + vendor.getName() + "' already exists in this organisation.") : error;
+    private static DuplicateVendorException duplicate(Vendor vendor) {
+        return new DuplicateVendorException("A vendor named '" + vendor.getName() + "' already exists in this organisation.");
     }
 }
